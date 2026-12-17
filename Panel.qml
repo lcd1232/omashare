@@ -131,6 +131,36 @@ Panel {
     return devices.length ? devices.length + (devices.length === 1 ? " receiver" : " receivers") : "Not sharing"
   }
 
+  // While sharing, the hero's status line cycles through playful phrases,
+  // as the built-in network, Bluetooth and power panels do while active.
+  // The first entry is the plain status, so the receiver's name still shows
+  // (an external share's receiver may not be in the list below).
+  readonly property var sharingPhrases: [
+    "Beaming pixels",
+    "Casting frames",
+    "Flinging photons",
+    "Squeezing keyframes",
+    "Teleporting pixels",
+    "Juggling frames",
+    "Painting the big screen",
+    "Mirroring mirrors"
+  ]
+  readonly property bool rotatingPhrases: phase === "streaming"
+  property int phraseIndex: 0
+  // Faded out and back in around each change of phrase.
+  property real phraseOpacity: 1
+  readonly property string heroStatusText: {
+    if (!rotatingPhrases || phraseIndex === 0) return statusText
+    return sharingPhrases[(phraseIndex - 1) % sharingPhrases.length]
+  }
+  // Each share starts on the plain status; a swap cut short by the share
+  // ending must not leave the line faded.
+  onRotatingPhrasesChanged: {
+    phraseSwap.stop()
+    phraseIndex = 0
+    phraseOpacity = 1
+  }
+
   // Nerd Font (Material Design) glyphs by the helper's device kind.
   function kindIcon(kind) {
     if (kind === "tv") return "󰟴"       // md-television_classic
@@ -527,6 +557,29 @@ Panel {
     onTriggered: root.dotCount = root.dotCount % 3 + 1
   }
 
+  // Same pace and fade as the built-in panels' phrases.
+  Timer {
+    interval: 2800
+    repeat: true
+    running: root.opened && root.rotatingPhrases
+    onTriggered: phraseSwap.restart()
+  }
+
+  SequentialAnimation {
+    id: phraseSwap
+    NumberAnimation {
+      target: root; property: "phraseOpacity"
+      to: 0; duration: Style.duration(150); easing.type: Easing.OutCubic
+    }
+    ScriptAction {
+      script: root.phraseIndex = (root.phraseIndex + 1) % (root.sharingPhrases.length + 1)
+    }
+    NumberAnimation {
+      target: root; property: "phraseOpacity"
+      to: 1; duration: Style.duration(200); easing.type: Easing.OutCubic
+    }
+  }
+
   Process {
     id: pairProc
     stdinEnabled: true
@@ -663,7 +716,8 @@ Panel {
 
             Text {
               textFormat: Text.PlainText
-              text: root.statusText.toUpperCase()
+              text: root.heroStatusText.toUpperCase()
+              opacity: root.phraseOpacity
               color: Qt.darker(root.bar.foreground, 1.4)
               font.family: root.bar.fontFamily
               font.pixelSize: Style.font.caption
