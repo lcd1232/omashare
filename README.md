@@ -209,4 +209,8 @@ bin/omashare stop
 ```sh
 uv sync
 uv run pytest
+uv run ruff check
 ```
+
+CI (`.github/workflows/ci.yml`) runs these on every pull request, along with
+`omarchy plugin validate` and Qt 6 `qmllint` on `Panel.qml`.
