@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helper:
+    name: Python helper
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      # Without libfdk-aac (multiverse) the AAC-ELD encoder tests are skipped;
+      # a capture test makes its H.264 sample with ffmpeg.
+      - name: Install libfdk-aac and ffmpeg
+        run: |
+          sudo add-apt-repository -y multiverse
+          sudo apt-get update
+          sudo apt-get install -y libfdk-aac2 ffmpeg
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Lockfile matches pyproject.toml
+        run: uv lock --check
+
+      - name: Tests
+        run: uv run --frozen pytest -rs
+
+      - name: Lint
+        run: uv run --frozen ruff check
+
+  plugin:
+    name: Omarchy plugin
+    runs-on: ubuntu-latest
+    # Arch, as Omarchy is, for the same Qt 6 qmllint the shell's QML runs on.
+    container: archlinux:latest
+    steps:
+      - name: Install git, jq and qmllint
+        run: pacman -Syu --noconfirm --needed git jq qt6-declarative
+
+      - uses: actions/checkout@v7
+
+      # The validator `omarchy plugin validate` runs, pinned to a release.
+      - name: Validate the manifest
+        env:
+          OMARCHY_REF: 9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c # v4.6.1
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/omarchy-plugin-validate" \
+            "https://raw.githubusercontent.com/omacom/omarchy/$OMARCHY_REF/bin/omarchy-plugin-validate"
+          bash "$RUNNER_TEMP/omarchy-plugin-validate" .
+
+      # Omarchy's qs.* modules aren't installed here, so qmllint warns about
+      # everything that uses them; only an error, such as a syntax error,
+      # fails the step.
+      - name: Lint QML
+        run: |
+          if ! /usr/lib/qt6/bin/qmllint Panel.qml > "$RUNNER_TEMP/qmllint.log" 2>&1; then
+            grep -A2 '\[syntax\]' "$RUNNER_TEMP/qmllint.log" || cat "$RUNNER_TEMP/qmllint.log"
+            exit 1
+          fi
